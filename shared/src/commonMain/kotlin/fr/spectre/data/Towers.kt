@@ -39,15 +39,23 @@ class AnfrTowerRepository : TowerRepository {
     private val http = platformHttpClient()
 
     suspend fun suggestPlaces(query: String): List<PlaceSuggestion> = withTimeout(10_000) {
+        val suggestions = searchPlaces(query)
+        if (suggestions.isNotEmpty()) suggestions
+        else {
+            val normalizedQuery = query.foldAccents()
+            if (normalizedQuery == query) emptyList() else searchPlaces(normalizedQuery)
+        }
+    }
+
+    private suspend fun searchPlaces(query: String): List<PlaceSuggestion> {
         val response = Json.parseToJsonElement(
-            http.get("https://api-adresse.data.gouv.fr/search/") {
+            http.get("https://data.geopf.fr/geocodage/search/") {
                 parameter("q", query)
                 parameter("limit", 5)
-                parameter("autocomplete", 1)
             }.bodyAsText()
         ).jsonObject
 
-        response["features"]?.jsonArray.orEmpty().mapNotNull { feature ->
+        return response["features"]?.jsonArray.orEmpty().mapNotNull { feature ->
             val objectValue = feature as? JsonObject ?: return@mapNotNull null
             val properties = objectValue["properties"] as? JsonObject ?: return@mapNotNull null
             val point = (objectValue["geometry"] as? JsonObject)
@@ -62,6 +70,20 @@ class AnfrTowerRepository : TowerRepository {
             PlaceSuggestion(label, Coordinates(latitude, longitude))
         }
     }
+
+    private fun String.foldAccents(): String = map { character ->
+        when (character.lowercaseChar()) {
+            'à', 'á', 'â', 'ã', 'ä', 'å' -> 'a'
+            'ç' -> 'c'
+            'è', 'é', 'ê', 'ë' -> 'e'
+            'ì', 'í', 'î', 'ï' -> 'i'
+            'ñ' -> 'n'
+            'ò', 'ó', 'ô', 'õ', 'ö' -> 'o'
+            'ù', 'ú', 'û', 'ü' -> 'u'
+            'ý', 'ÿ' -> 'y'
+            else -> character
+        }
+    }.joinToString("").replace("œ", "oe", ignoreCase = true).replace("æ", "ae", ignoreCase = true)
 
     override suspend fun nearby(search: TowerSearch, onPage: (TowerResults) -> Unit): TowerResults = withTimeout(45_000) {
         val grouped = linkedMapOf<String, Tower>()

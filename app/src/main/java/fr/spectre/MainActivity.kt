@@ -1,5 +1,6 @@
 package fr.spectre
 
+import java.text.Normalizer
 import android.Manifest.permission.ACCESS_COARSE_LOCATION
 import android.Manifest.permission.ACCESS_FINE_LOCATION
 import android.content.Context
@@ -26,6 +27,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -65,7 +68,9 @@ class MainActivity : ComponentActivity() {
     private fun Screen() {
         var latitude by rememberSaveable { mutableStateOf("48.8566") }
         var longitude by rememberSaveable { mutableStateOf("2.3522") }
-        var placeQuery by rememberSaveable { mutableStateOf("") }
+        var placeQuery by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+            mutableStateOf(TextFieldValue(""))
+        }
         var selectedPlaceQuery by remember { mutableStateOf("") }
         var searchedPlaceQuery by remember { mutableStateOf("") }
         var suggestions by remember { mutableStateOf<List<PlaceSuggestion>>(emptyList()) }
@@ -88,6 +93,16 @@ class MainActivity : ComponentActivity() {
         var showEstimatedCoverage by rememberSaveable { mutableStateOf(true) }
         val scope = rememberCoroutineScope()
 
+        fun updatePlaceQuery(value: TextFieldValue) {
+            val textChanged = value.text != placeQuery.text
+            placeQuery = value
+            if (!textChanged) return
+            selectedPlaceQuery = ""
+            searchedPlaceQuery = ""
+            suggestions = emptyList()
+            placeSearchError = null
+        }
+
         fun search(position: Coordinates) {
             centerLatitude = position.latitude
             centerLongitude = position.longitude
@@ -96,7 +111,7 @@ class MainActivity : ComponentActivity() {
         }
 
         fun selectPlace(place: PlaceSuggestion) {
-            placeQuery = place.label
+            placeQuery = TextFieldValue(place.label, TextRange(place.label.length))
             selectedPlaceQuery = place.label
             searchedPlaceQuery = ""
             suggestions = emptyList()
@@ -124,7 +139,7 @@ class MainActivity : ComponentActivity() {
                             fix.location.provider == LocationManager.GPS_PROVIDER -> "Position GPS"
                             else -> "Position estimée"
                         }
-                        placeQuery = ""
+                        placeQuery = TextFieldValue("")
                         manual = false
                         latitude = point.latitude.toString()
                         longitude = point.longitude.toString()
@@ -145,8 +160,8 @@ class MainActivity : ComponentActivity() {
             else locationMessage = "Localisation refusée. Saisissez les coordonnées."
         }
 
-        LaunchedEffect(placeQuery) {
-            val query = placeQuery.trim()
+        LaunchedEffect(placeQuery.text) {
+            val query = placeQuery.text.trim()
             suggestions = emptyList()
             placeSearchError = null
             if (query.isNotEmpty() && query == selectedPlaceQuery) {
@@ -162,7 +177,7 @@ class MainActivity : ComponentActivity() {
             delay(300)
             placeSearchLoading = true
             try {
-                suggestions = repository.suggestPlaces(query)
+                suggestions = repository.suggestPlaces(Normalizer.normalize(query, Normalizer.Form.NFC))
                 searchedPlaceQuery = query
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -199,16 +214,10 @@ class MainActivity : ComponentActivity() {
                 Text("Spectre", style = MaterialTheme.typography.headlineMedium)
                 OutlinedTextField(
                     value = placeQuery,
-                    onValueChange = {
-                        placeQuery = it
-                        selectedPlaceQuery = ""
-                        searchedPlaceQuery = ""
-                        suggestions = emptyList()
-                        placeSearchError = null
-                    },
+                    onValueChange = ::updatePlaceQuery,
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("Ville ou adresse") },
-                    placeholder = { Text("Ex. Lyon ou 10 rue de la Paix") },
+                    placeholder = { Text("Ex. Saint-Étienne ou 10 rue de la Paix") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search)
                 )
@@ -226,7 +235,7 @@ class MainActivity : ComponentActivity() {
                         Text(suggestion.label, modifier = Modifier.fillMaxWidth())
                     }
                 }
-                if (searchedPlaceQuery == placeQuery.trim() && !placeSearchLoading &&
+                if (searchedPlaceQuery == placeQuery.text.trim() && !placeSearchLoading &&
                     placeSearchError == null && suggestions.isEmpty()
                 ) {
                     Text("Aucune suggestion trouvée.", style = MaterialTheme.typography.bodySmall)
@@ -254,7 +263,7 @@ class MainActivity : ComponentActivity() {
                             accuracy = null
                             centerLabel = "Coordonnées saisies"
                             locationMessage = null
-                            placeQuery = ""
+                            placeQuery = TextFieldValue("")
                             searchedPlaceQuery = ""
                             manual = false
                             search(Coordinates(requireNotNull(lat), requireNotNull(lon)))
