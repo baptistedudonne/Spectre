@@ -1,0 +1,34 @@
+.gradle/
+.kotlin/
+.idea/
+build/
+local.properties
+*.iml
+.DS_Store
+# Gradle
+.gradle/
+**/build/
+.kotlin/
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+local.properties
+.DS_Store
+
+# Android build outputs
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+captures/
+output-metadata.json
+
+# Native build outputs
+.externalNativeBuild/
+.cxx/
+
+# Local signing keys
+*.jks
+*.keystore
