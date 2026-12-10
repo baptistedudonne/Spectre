@@ -20,8 +20,18 @@ data class Coordinates(val latitude: Double, val longitude: Double) {
     }
 }
 
-data class TowerSearch(val center: Coordinates, val radiusMeters: Int = 2000) {
-    init { require(radiusMeters in 100..5000) }
+data class TowerSearch(
+    val center: Coordinates,
+    val radiusMeters: Int = 2000,
+    val viewport: MapViewport? = null
+) {
+    init { require(radiusMeters in 100..100_000) }
+
+    internal val geographicFilter: String
+        get() = viewport?.polygonFilter() ?: "geofilter.distance=${center.latitude},${center.longitude},$radiusMeters"
+
+    internal fun contains(point: Coordinates): Boolean =
+        viewport?.contains(point) ?: (center.distanceTo(point) <= radiusMeters + 10)
 }
 
 data class MobileSystem(val operator: String?, val generation: String?, val status: String?)
@@ -87,13 +97,12 @@ class AnfrTowerRepository : TowerRepository {
 
     override suspend fun nearby(search: TowerSearch, onPage: (TowerResults) -> Unit): TowerResults = withTimeout(45_000) {
         val grouped = linkedMapOf<String, Tower>()
-        val (lat, lon) = search.center
         var offset = 0
         var total: Int
         var skipped = false
         do {
             val url = "https://data.anfr.fr/d4c/api/records/1.0/search/" +
-                "dataset=observatoire_2g_3g_4g&geofilter.distance=$lat,$lon,${search.radiusMeters}" +
+                "dataset=observatoire_2g_3g_4g&${search.geographicFilter}" +
                 "&rows=100&start=$offset"
             val page = Json.parseToJsonElement(http.get(url).bodyAsText()).jsonObject
             total = page.getValue("nhits").jsonPrimitive.int
@@ -101,10 +110,11 @@ class AnfrTowerRepository : TowerRepository {
             if (records.isEmpty()) break
             for (record in records) {
                 val tower = parseTower(record.jsonObject)
-                if (tower == null || search.center.distanceTo(tower.position) > search.radiusMeters + 10) {
+                if (tower == null) {
                     skipped = true
                     continue
                 }
+                if (!search.contains(tower.position)) continue
                 val existing = grouped[tower.id]
                 grouped[tower.id] = if (existing == null) tower
                     else existing.copy(systems = existing.systems + tower.systems)
@@ -114,7 +124,7 @@ class AnfrTowerRepository : TowerRepository {
                 onPage(TowerResults(grouped.values.sortedBy { search.center.distanceTo(it.position) }, true))
             }
         } while (offset < total && offset < 1000)
-        check(grouped.isNotEmpty() || total == 0) { "Aucune ligne ANFR exploitable" }
+        check(grouped.isNotEmpty() || total == 0 || (!skipped && offset >= total)) { "Aucune ligne ANFR exploitable" }
         TowerResults(grouped.values.sortedBy { search.center.distanceTo(it.position) }, skipped || offset < total)
     }
 
